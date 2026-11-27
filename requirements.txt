@@ -1,4 +1,2 @@
-numpy>=1.21
+numpy>=1.24
 Pillow>=9.0
-# Optional: only needed to pop up the original/reconstructed images on screen
-matplotlib>=3.5
