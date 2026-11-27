@@ -1,102 +1,167 @@
-# Vector Quantization (VQ) Image Compression
+<div align="center">
 
-Lossy image compression with **Vector Quantization** and the **Linde-Buzo-Gray (LBG)
-algorithm using the splitting method**, written from scratch in Python (no KMeans, no
-JPEG/PNG as the compression method).
+# Block Vector Quantization
 
-## Installation
+**Compress and reconstruct grayscale or color images with block-based vector quantization.**
 
-Requires Python 3.8+.
+<img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10 or later">
+<img src="https://img.shields.io/badge/NumPy-required-013243?logo=numpy&logoColor=white" alt="NumPy required">
+<img src="https://img.shields.io/badge/Pillow-required-8CAAE6" alt="Pillow required">
 
-```bash
-pip install -r requirements.txt
+</div>
+
+## Overview
+
+This project compresses an image by splitting it into fixed-size pixel blocks,
+training a codebook of representative blocks, and storing each block as a
+packed codebook index. Decompression reads the codebook metadata and binary
+stream to rebuild the image.
+
+Run `main.py` for an interactive terminal menu, or pass arguments for
+compression and decompression directly.
+
+## Features
+
+- Grayscale, RGB, and RGBA image support.
+- Configurable block height, block width, and codebook size.
+- Automatic edge padding for images whose dimensions do not match the block size.
+- Text codebook (`.txt`) containing JSON metadata.
+- Packed binary indices (`.bin`).
+- Compression ratio reported against the combined codebook and binary output.
+- Deterministic codebook training.
+
+## Quick start
+
+### 1. Install dependencies
+
+```powershell
+python -m pip install -r requirements.txt
 ```
 
-`numpy` and `Pillow` are required. `matplotlib` is optional (only used to pop up the
-original/reconstructed images on screen; without it the side-by-side `comparison.png`
-is still saved).
+### 2. Start the terminal interface
 
-## Running
-
-```bash
+```powershell
 python main.py
 ```
 
-```
-========== VECTOR QUANTIZATION ==========
+Choose **1** to compress or **2** to decompress. Follow the prompts to provide
+file names and settings. For the codebook and compressed stream, enter a name
+without an extension; the program adds `.txt` and `.bin` respectively. Press
+Enter to use the suggested names.
 
-1. Compress Image
-2. Decompress Image
-3. Exit
+Example menu:
 
-=========================================
-```
-
-**1. Compress Image** – asks for the image path, the block size (`4x4`, `2x2`, `8x8`,
-`4x8`, or just `4`) and the number of codewords (any integer, e.g. 4, 8, 16, 32). It writes
-two separate files into the current folder:
-
-| File             | Contents |
-|------------------|----------|
-| `codebook.bin`   | small header (mode, block size, K, CRC32) + K codewords as raw bytes |
-| `compressed.bin` | header with all metadata (original W×H, padded W×H, block H×W, K, bits per index, image mode, CRC32) + the bit-packed block indices |
-
-It then prints: original size, codebook size, compressed stream size, metadata size, total
-compressed size, **Compression Ratio**, **Space Saving %**, actual file sizes in bytes and
-the practical ratio computed from them.
-
-**2. Decompress Image** – asks for the codebook file and compressed file (only these two
-are needed) and an *optional* original image path. It saves `reconstructed.png` and prints
-the original/reconstructed dimensions. If the original image path was given it also prints
-the **MSE**, saves `comparison.png` (original | reconstructed) and shows both images.
-
-## How it works
-
-1. Load image (grayscale → 1 channel, anything else → RGB).
-2. Pad (edge replication) so width/height are multiples of the block size.
-3. Split into non-overlapping blocks; flatten each block into a vector
-   (RGB blocks are `h·w·3` values).
-4. **LBG with splitting** (`lbg.py`): start from the global mean, split every codeword
-   `x → x−ε, x+ε`, assign blocks to the nearest codeword using **Manhattan distance**
-   `d(x,y)=Σ|xᵢ−yᵢ|`, recompute centroids (means), repeat until the codebook has K
-   codewords. Following the lecture example, intermediate levels do one assign/average pass
-   and the final level iterates until the assignment stops changing (max 50 iterations).
-   If K is not a power of two, the last split only splits the highest-distortion codewords.
-   Empty clusters are re-seeded with the worst-fitting block.
-5. Replace every block by its codeword index and pack indices using
-   `bits_per_index = ceil(log2(K))` bits each (minimum 1 bit).
-6. Decoding reverses this, then crops away the padding to restore the exact original size.
-
-**Compression ratio** = original size / (codebook + indices + metadata), with
-original size = pixels × bits per pixel (8 grayscale, 24 RGB). The codebook overhead is
-always included, as in the lecture. If K is larger than the number of blocks it is reduced
-to the number of blocks.
-
-## Project layout
-
-```
-main.py           menu / entry point
-compression.py   encoding + statistics
-decompression.py  decoding + reconstruction (+ optional MSE)
-lbg.py            LBG algorithm with splitting
-utils.py          image I/O, padding, blocks, Manhattan distance, bit packing, file formats
-test_vq.py        automated tests
-requirements.txt
+```text
+=== Block Vector Quantization ===
+1. Compress an image
+2. Decompress an image
+Choose an option (1 or 2):
 ```
 
-## Tests
+## Command-line usage
 
-```bash
-python test_vq.py
+### Compress
+
+```powershell
+python main.py compress input.png codebook.txt compressed.bin `
+  --block-height 2 --block-width 2 --codebook-size 16
 ```
 
-Covers many image sizes (including ones that need padding), block sizes, codebook sizes,
-grayscale and RGB, exact output dimensions, bit packing, the 6×6 example from the lecture
-(reproduces its codebook, MSE 0.833 and ratio 288/146 = 1.97), invalid inputs, corrupted /
-truncated / mismatched files, and decompression using only the two `.bin` files.
+Arguments:
 
-## Error handling
+| Argument | Description | Default |
+| --- | --- | --- |
+| `image` | Input image path | — |
+| `codebook` | Output text file containing JSON metadata | — |
+| `stream` | Output packed binary file | — |
+| `--block-height` | Block height in pixels | `2` |
+| `--block-width` | Block width in pixels | `2` |
+| `--codebook-size` | Number of codebook vectors | `16` |
 
-Missing or non-image files, invalid block/codebook sizes, wrong signatures, truncated or
-bit-flipped files (CRC32 checks), and codebook/compressed files that do not belong together
-all produce a clear error message instead of a crash.
+### Decompress
+
+```powershell
+python main.py decompress codebook.txt compressed.bin restored.png
+```
+
+Both files produced during compression are required for decompression.
+
+### Help
+
+```powershell
+python main.py --help
+python main.py compress --help
+python main.py decompress --help
+```
+
+## Outputs and compression ratio
+
+- **Codebook (`.txt`):** JSON containing the codebook, original image
+  dimensions, color mode, and block/padding information.
+- **Compressed stream (`.bin`):** packed binary codebook indices.
+- **Reconstructed image:** saved to the output path selected during
+  decompression.
+
+The reported ratio is:
+
+```text
+input image file size / (codebook file size + compressed stream size)
+```
+
+A ratio above `1:1` means the two compressed outputs are smaller than the input.
+A ratio below `1:1` means they are larger; this can happen when the input is
+already stored in a compressed format such as JPEG.
+
+## Architecture
+
+The implementation is function-based, so this Mermaid class diagram represents
+the Python modules as `<<module>>` components rather than implying the project
+defines Python classes.
+
+```mermaid
+classDiagram
+    direction LR
+
+    class Main {
+        <<module>>
+        +main(argv)
+        -_run_menu()
+        -_parser()
+    }
+
+    class Compressor {
+        <<module>>
+        +compress(image_path, codebook_path, stream_path, block_height, block_width, codebook_size)
+    }
+
+    class Decompressor {
+        <<module>>
+        +decompress(codebook_path, stream_path, output_path)
+    }
+
+    class VQCommon {
+        <<module>>
+        +image_array(path)
+        +make_vectors(pixels, block_height, block_width)
+        +train_codebook(vectors, size)
+        +nearest_indices(vectors, codebook)
+        +pack_indices(indices, bits)
+        +unpack_indices(data, count, bits, size)
+        +read_codebook(path)
+    }
+
+    Main --> Compressor : selects compression
+    Main --> Decompressor : selects decompression
+    Compressor ..> VQCommon : image, vectors, codebook, packing
+    Decompressor ..> VQCommon : metadata and index unpacking
+```
+
+## Project files
+
+| File | Purpose |
+| --- | --- |
+| [`main.py`](./main.py) | Interactive terminal menu and command-line entry point |
+| [`compress.py`](./compress.py) | Image vectorization, codebook training, and compression |
+| [`decompress.py`](./decompress.py) | Bitstream decoding and image reconstruction |
+| [`vq_common.py`](./vq_common.py) | Shared image, codebook, and bit-packing helpers |
+| [`requirements.txt`](./requirements.txt) | Python dependencies |
